@@ -1,0 +1,575 @@
+# RAG with PDF, LangChain, OpenAI and Qdrant
+
+## 1. What is RAG?
+
+**RAG = Retrieval-Augmented Generation**
+
+RAG is a technique where an LLM answers questions using information retrieved from an external knowledge source such as:
+
+* PDF files
+* Documents
+* Websites
+* Databases
+* Company data
+* Notes
+
+Instead of giving the entire document to the LLM every time, we retrieve only the **most relevant parts** of the document and provide them to the LLM.
+
+### Basic RAG Flow
+
+```text
+User Question
+      ↓
+Search Relevant Information
+      ↓
+Retrieve Relevant Chunks
+      ↓
+Add Chunks to Prompt
+      ↓
+Send Prompt + Question to LLM
+      ↓
+Generate Final Answer
+```
+
+RAG can be remembered as:
+
+```text
+R → Retrieval
+A → Augmentation
+G → Generation
+```
+
+---
+
+# 2. Our Project Architecture
+
+Our project has two main phases.
+
+```text
+================================
+PHASE 1: INDEXING
+================================
+
+nodejs.pdf
+     ↓
+PyPDFLoader
+     ↓
+Documents / Pages
+     ↓
+Text Splitter
+     ↓
+Chunks
+     ↓
+Embedding Model
+     ↓
+Vectors
+     ↓
+Qdrant Vector Database
+
+
+================================
+PHASE 2: RETRIEVAL + GENERATION
+================================
+
+User Question
+     ↓
+Embedding Model
+     ↓
+Question Vector
+     ↓
+Qdrant Similarity Search
+     ↓
+Top 4 Relevant Chunks
+     ↓
+Create Context
+     ↓
+Context + User Question
+     ↓
+GPT
+     ↓
+Final Answer
+```
+
+---
+
+# 3. Why Do We Need RAG?
+
+Suppose our PDF contains 125 pages.
+
+The user asks:
+
+```text
+What is the Node.js module system?
+```
+
+We don't want to send all 125 pages to GPT.
+
+Instead:
+
+```text
+125-page PDF
+      ↓
+Search relevant information
+      ↓
+Find 4 relevant chunks
+      ↓
+Give only those chunks to GPT
+      ↓
+Generate answer
+```
+
+This makes the application more efficient and helps the model answer using our own documents.
+
+---
+
+# 4. Qdrant Vector Database
+
+We run Qdrant using Docker.
+
+## docker-compose.yml
+
+```yaml
+services:
+  vector-db:
+    image: qdrant/qdrant
+    ports:
+      - 6333:6333
+```
+
+Qdrant runs at:
+
+```text
+http://localhost:6333
+```
+
+### Important Docker Commands
+
+Start Qdrant:
+
+```bash
+docker compose up
+```
+
+Start Qdrant in background:
+
+```bash
+docker compose up -d
+```
+
+`-d` means **detached mode**.
+
+Stop containers:
+
+```bash
+docker compose down
+```
+
+If running normally with:
+
+```bash
+docker compose up
+```
+
+we can also stop it using:
+
+```text
+Ctrl + C
+```
+
+---
+
+# 5. What is a Vector Database?
+
+A normal database usually searches using exact values such as:
+
+```text
+id
+name
+email
+username
+```
+
+A vector database searches mainly based on **semantic similarity or meaning**.
+
+Example:
+
+```text
+User Question:
+
+"How can Node load external libraries?"
+```
+
+PDF may contain:
+
+```text
+"The Node.js module system allows developers
+to load built-in and third-party modules."
+```
+
+The wording is different, but the meaning is similar.
+
+A vector database can find this similarity.
+
+Qdrant is the vector database used in this project.
+
+---
+
+# 6. PHASE 1 — INDEXING
+
+The purpose of indexing is:
+
+```text
+PDF
+ ↓
+Extract Text
+ ↓
+Split Text
+ ↓
+Create Embeddings
+ ↓
+Store in Qdrant
+```
+
+We usually run indexing when we want to add documents to our vector database.
+
+---
+
+# 7. Import Required Libraries
+
+```python
+from dotenv import load_dotenv
+from langchain_community.document_loaders import PyPDFLoader
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_openai import OpenAIEmbeddings
+from langchain_qdrant import QdrantVectorStore
+from pathlib import Path
+```
+
+Purpose:
+
+```text
+load_dotenv
+→ loads environment variables
+
+PyPDFLoader
+→ reads PDF files
+
+RecursiveCharacterTextSplitter
+→ splits large text into smaller chunks
+
+OpenAIEmbeddings
+→ converts text into vectors
+
+QdrantVectorStore
+→ connects LangChain with Qdrant
+
+Path
+→ handles file paths
+```
+
+---
+
+# 8. Load Environment Variables
+
+```python
+load_dotenv()
+```
+
+Our `.env` file can contain:
+
+```text
+OPENAI_API_KEY=your_api_key
+```
+
+`load_dotenv()` loads variables from `.env` into the program environment.
+
+This allows libraries such as OpenAI to access the API key.
+
+---
+
+# 9. Locate the PDF
+
+```python
+pdf_path = Path(__file__).parent / "nodejs.pdf"
+```
+
+Suppose:
+
+```text
+project/
+│
+├── indexing.py
+├── nodejs.pdf
+└── .env
+```
+
+`__file__`
+
+means:
+
+```text
+current Python file
+```
+
+`Path(__file__).parent`
+
+means:
+
+```text
+folder containing the current Python file
+```
+
+Therefore:
+
+```python
+Path(__file__).parent / "nodejs.pdf"
+```
+
+means:
+
+```text
+Find nodejs.pdf inside the current script's folder.
+```
+
+---
+
+# 10. Load the PDF
+
+```python
+loader = PyPDFLoader(file_path=pdf_path)
+
+docs = loader.load()
+```
+
+`PyPDFLoader` reads the PDF.
+
+The PDF is converted into LangChain **Document objects**.
+
+Conceptually:
+
+```text
+nodejs.pdf
+     ↓
+PyPDFLoader
+     ↓
+docs
+```
+
+`docs` looks roughly like:
+
+```python
+[
+    Document(...),
+    Document(...),
+    Document(...),
+    ...
+]
+```
+
+A Document mainly contains:
+
+```text
+Document
+│
+├── page_content
+│
+└── metadata
+```
+
+### page_content
+
+Contains actual text.
+
+Example:
+
+```python
+docs[0].page_content
+```
+
+could contain:
+
+```text
+Introduction to Node.js...
+```
+
+### metadata
+
+Contains information about the document.
+
+Example:
+
+```python
+docs[0].metadata
+```
+
+may contain:
+
+```python
+{
+    "page": 0,
+    "page_label": "1",
+    "source": ".../nodejs.pdf",
+    "total_pages": 125
+}
+```
+
+So remember:
+
+```text
+Document
+=
+Text + Metadata
+```
+
+---
+
+# 11. Chunking
+
+Large documents should not usually be stored as one huge piece.
+
+Therefore, we divide the document into smaller pieces called:
+
+**Chunks**
+
+Our code:
+
+```python
+text_splitter = RecursiveCharacterTextSplitter(
+    chunk_size=1000,
+    chunk_overlap=400
+)
+
+split_docs = text_splitter.split_documents(docs)
+```
+
+Flow:
+
+```text
+PDF
+ ↓
+Pages
+ ↓
+Chunks
+```
+
+---
+
+# 12. chunk_size
+
+```python
+chunk_size=1000
+```
+
+This tells the splitter to aim for chunks up to approximately 1000 characters with the default length function.
+
+Conceptually:
+
+```text
+Large Text
+
+↓ split
+
+Chunk 1
+Chunk 2
+Chunk 3
+Chunk 4
+...
+```
+
+Smaller chunks make it easier to retrieve a specific relevant section.
+
+---
+
+# 13. chunk_overlap
+
+```python
+chunk_overlap=400
+```
+
+This means neighboring chunks can share about 400 characters.
+
+Example:
+
+```text
+Chunk 1
+|--------------------|
+
+             Chunk 2
+             |--------------------|
+             ↑
+          overlap
+```
+
+Why overlap?
+
+Suppose an explanation appears around a chunk boundary.
+
+Without overlap:
+
+```text
+Chunk 1:
+Node.js modules allow developers to...
+
+Chunk 2:
+...organize code into reusable files.
+```
+
+Important context could become separated.
+
+With overlap, some previous information is repeated in the next chunk.
+
+Therefore:
+
+```text
+chunk_size
+→ target maximum size of a chunk
+
+chunk_overlap
+→ repeated context between neighboring chunks
+```
+
+---
+
+# 14. What is an Embedding?
+
+An **embedding** is a numerical representation of the meaning of text.
+
+The embedding model converts:
+
+```text
+TEXT
+ ↓
+NUMBERS / VECTOR
+```
+
+Example:
+
+```text
+"Node.js module system"
+
+        ↓
+
+Embedding Model
+
+        ↓
+
+[0.21, -0.71, 0.32, 0.54, ...]
+```
+
+This list of numbers is called a:
+
+**Vector**
+
+---
+
+# 15. Why Embeddings Are Useful
+
+Consider:
+
+```text
+Sentence 1:
+"Node.js module system"
+
+Sentence 2:
+"How modules work
+```

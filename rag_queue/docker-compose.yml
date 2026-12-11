@@ -1,0 +1,7 @@
+services:
+  valkey:
+    image: valkey/valkey
+    ports:
+      - 6379:6379  
+
+#"job_id": "1cb434a9-86c6-443c-9437-b7ebe491eace"  hello

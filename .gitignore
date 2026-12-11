@@ -1,0 +1,26 @@
+# Environment variables & secrets
+.env
+.env.*
+*.env
+
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+.venv-*/
+venv/
+
+# OS / system metadata
+desktop.ini
+Thumbs.db
+.DS_Store
+
+# Stray empty / generated log files
+Scriptsactivate.bat
+Scriptsactivate.ps1
+freezr
+05-RAG1/docker-compose.yml up
+07-langraph/import_log.txt
